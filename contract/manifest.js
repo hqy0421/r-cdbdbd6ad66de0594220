@@ -1,5 +1,5 @@
 import {
-  FormatError, digest, fields, id, list, namedRows, oneOf, textValue
+  FormatError, digest, fields, id, list, namedRows, oneOf, quota, textValue
 } from "./fields.js";
 import { parseInterval, parseVersion } from "./version.js";
 import { parseSignature, assertValue } from "./abi.js";
@@ -53,13 +53,14 @@ function readCall(raw, path) {
 }
 
 export function readTicket(raw, path) {
-  fields(raw, ["id", "label", "purpose", "calls"], path);
+  fields(raw, ["id", "label", "purpose", "calls", "quota"], path);
   const calls = namedRows(raw.calls, path + ".calls", readCall, 24);
   if (!calls.length) throw new FormatError(path, "确认单必须有调用项");
   return {
     id: id(raw.id, path + ".id"),
     label: textValue(raw.label, path + ".label"),
     purpose: textValue(raw.purpose, path + ".purpose"),
+    quota: raw.quota == null ? null : quota(raw.quota, path + ".quota"),
     calls
   };
 }

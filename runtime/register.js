@@ -18,7 +18,7 @@ function readCall(raw, path) {
 }
 
 function readReceipt(raw, path) {
-  fields(raw, ["number", "ticket", "label", "build", "key", "revision", "at", "calls"], path);
+  fields(raw, ["number", "ticket", "label", "build", "key", "revision", "at", "calls", "request"], path);
   const calls = list(raw.calls, path + ".calls", 24).map((call, index) => {
     return readCall(call, path + ".calls[" + index + "]");
   });
@@ -31,6 +31,7 @@ function readReceipt(raw, path) {
     key: textValue(raw.key, path + ".key", 400000),
     revision: ordinal(raw.revision, path + ".revision"),
     at: textValue(raw.at, path + ".at"),
+    request: raw.request == null ? null : id(raw.request, path + ".request"),
     calls: unique(calls, call => call.id, path)
   };
 }
@@ -72,5 +73,18 @@ export class ConfirmationRegister {
 
   forBuild(build) {
     return this.list().filter(row => row.build === build);
+  }
+
+  findRequest(build, ticket, revision, request) {
+    return this.list().find(row =>
+      row.build === build && row.ticket === ticket
+      && row.revision === revision && row.request === request
+    ) ?? null;
+  }
+
+  countForRound(build, ticket, revision) {
+    return this.list().filter(row =>
+      row.build === build && row.ticket === ticket && row.revision === revision
+    ).length;
   }
 }

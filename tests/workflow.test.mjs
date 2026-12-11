@@ -14,6 +14,7 @@ import { ArtifactLoader } from "../runtime/operation.js";
 import { classifyReceipt, ConfirmationService } from "../runtime/confirm.js";
 import { ConfirmationRegister } from "../runtime/register.js";
 import { HandoffJournal, recheckHandoff } from "../runtime/handoff.js";
+import { DeskModel } from "../desk/model.js";
 
 let server;
 before(async () => {
@@ -155,4 +156,123 @@ test("排版交接使用实际出口返回值，重复签发复用记录，撤�
   const reduced = ledger.replace(report, ["caption"], 1, "复核人", "撤出宽度");
   assert.equal(journal.save(report, reduced, receipt, layout, template).status, "blocked");
   assert.equal(recheckHandoff(issued.record, report, reduced, register, workspace.host).current, false);
+});
+
+test("同一申请重试找回已签发编号，不同申请受本轮额度限制", async () => {
+  const { report, ledger, ticket, service, register } = await setup();
+  ledger.replace(report, ["caption", "layout"], 0, "值班员", "本轮排版");
+  const layout = ticket("layout-review");
+  const first = await service.confirm(report, layout, "req-alpha");
+  assert.equal(first.status, "confirmed");
+  assert.equal(first.replay, false);
+  const replay = await service.confirm(report, layout, "req-alpha");
+  assert.equal(replay.status, "confirmed");
+  assert.equal(replay.replay, true);
+  assert.equal(replay.receipt.number, first.receipt.number);
+  const other = await service.confirm(report, layout, "req-beta");
+  assert.equal(other.status, "blocked");
+  assert.match(other.reasons.join("；"), /额度/);
+  assert.equal(register.list().length, 1);
+  ledger.replace(report, ["caption", "layout"], 1, "值班员", "新一轮排版");
+  const nextRound = await service.confirm(report, layout, "req-beta");
+  assert.equal(nextRound.status, "confirmed");
+  assert.equal(nextRound.receipt.number, 2);
+});
+
+test("只有一个名额时两个不同申请并发提交，只签发一张有效确认单", async () => {
+  const { report, ledger, ticket, service, register } = await setup();
+  ledger.replace(report, ["caption", "layout"], 0, "值班员", "本轮排版");
+  const layout = ticket("layout-review");
+  const results = await Promise.all([
+    service.confirm(report, layout, "req-one"),
+    service.confirm(report, layout, "req-two")
+  ]);
+  assert.deepEqual(results.map(row => row.status).sort(), ["blocked", "confirmed"]);
+  assert.equal(register.list().length, 1);
+  const issued = register.list()[0];
+  const retry = await service.confirm(report, layout, issued.request);
+  assert.equal(retry.status, "confirmed");
+  assert.equal(retry.receipt.number, issued.number);
+  const loser = issued.request === "req-one" ? "req-two" : "req-one";
+  assert.equal((await service.confirm(report, layout, loser)).status, "blocked");
+  assert.equal(register.list().length, 1);
+});
+
+test("同一申请并发重试只执行一次签发", async () => {
+  const { report, ledger, ticket, service, register } = await setup();
+  ledger.replace(report, ["caption", "layout"], 0, "值班员", "本轮排版");
+  const layout = ticket("layout-review");
+  const results = await Promise.all([
+    service.confirm(report, layout, "req-same"),
+    service.confirm(report, layout, "req-same")
+  ]);
+  assert.equal(results[0].status, "confirmed");
+  assert.equal(results[1].status, "confirmed");
+  assert.equal(results[0].receipt.number, results[1].receipt.number);
+  assert.equal(register.list().length, 1);
+});
+
+test("演示失败不占掉本轮名额，同一申请可重试成功", async () => {
+  const { report, ledger, ticket, loader, register } = await setup();
+  ledger.replace(report, ["caption", "layout"], 0, "值班员", "本轮排版");
+  const layout = ticket("layout-review");
+  let broken = true;
+  const flaky = {
+    async get(build, descriptor) {
+      if (broken) throw new Error("演示读取中断");
+      return loader.get(build, descriptor);
+    }
+  };
+  const service = new ConfirmationService(ledger, flaky, register);
+  const failed = await service.confirm(report, layout, "req-flaky");
+  assert.equal(failed.status, "failed");
+  assert.equal(register.list().length, 0);
+  broken = false;
+  const retried = await service.confirm(report, layout, "req-flaky");
+  assert.equal(retried.status, "confirmed");
+  assert.equal(register.list().length, 1);
+});
+
+test("执行期间批准变更不占掉本轮名额", async () => {
+  const { report, ledger, ticket, loader, register } = await setup();
+  ledger.replace(report, ["caption", "layout"], 0, "值班员", "本轮排版");
+  let shifted = false;
+  const shifting = {
+    async get(build, descriptor) {
+      const product = await loader.get(build, descriptor);
+      if (!shifted) {
+        shifted = true;
+        ledger.replace(report, ["caption"], 1, "值班员", "撤出排版");
+      }
+      return product;
+    }
+  };
+  const service = new ConfirmationService(ledger, shifting, register);
+  const layout = ticket("layout-review");
+  const outcome = await service.confirm(report, layout, "req-shift");
+  assert.equal(outcome.status, "blocked");
+  assert.equal(register.list().length, 0);
+  ledger.replace(report, ["caption", "layout"], 2, "值班员", "恢复排版");
+  const retry = await service.confirm(report, layout, "req-shift");
+  assert.equal(retry.status, "confirmed");
+  assert.equal(register.list().length, 1);
+});
+
+test("工作台对同一模板重复提交只签发一张确认单", async () => {
+  const { workspace, report, ledger, loader, register, service } = await setup();
+  ledger.replace(report, ["caption", "layout"], 0, "值班员", "本轮排版");
+  const model = new DeskModel({
+    workspace, ledger, service, register, loader,
+    journal: new HandoffJournal(new MemoryStorage())
+  });
+  model.report = report;
+  model.ticketId = "layout-review";
+  await model.confirm();
+  assert.equal(model.result.status, "confirmed");
+  const first = model.result.receipt.number;
+  await model.confirm();
+  assert.equal(model.result.status, "confirmed");
+  assert.equal(model.result.replay, true);
+  assert.equal(model.result.receipt.number, first);
+  assert.equal(register.list().length, 1);
 });

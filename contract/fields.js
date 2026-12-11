@@ -63,6 +63,13 @@ export function ordinal(value, path) {
   return value;
 }
 
+export function quota(value, path) {
+  if (!Number.isSafeInteger(value) || value < 1 || value > 5000) {
+    throw new FormatError(path, "需要 1 至 5000 的整数额度");
+  }
+  return value;
+}
+
 export function oneOf(value, choices, path) {
   if (!choices.includes(value)) {
     throw new FormatError(path, "可用值为 " + choices.join(" / "));

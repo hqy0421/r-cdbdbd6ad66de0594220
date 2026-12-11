@@ -31,6 +31,7 @@ export class DeskModel {
     this.result = null;
     this.notices = [];
     this.busy = false;
+    this.applications = new Map();
   }
 
   async open() {
@@ -56,6 +57,7 @@ export class DeskModel {
     this.receiptNumber = null;
     this.reason = "";
     this.query = "";
+    this.applications.clear();
   }
 
   async compare(buildId = this.baselineId) {
@@ -126,13 +128,32 @@ export class DeskModel {
     return ticket ? this.service.prepare(this.report, ticket) : null;
   }
 
+  applicationFor(ticket) {
+    const revision = this.scope()?.revision ?? 0;
+    const key = ticket.id + "@" + revision;
+    let request = this.applications.get(key);
+    if (!request) {
+      request = "req-" + crypto.randomUUID();
+      this.applications.set(key, request);
+    }
+    return request;
+  }
+
   async confirm() {
     const ticket = this.activeTicket();
     if (!ticket) throw new Error("宿主未提供确认单");
-    this.result = await this.service.confirm(this.report, ticket);
+    this.result = await this.service.confirm(this.report, ticket, this.applicationFor(ticket));
     if (this.result.status === "confirmed") {
       this.receiptNumber = this.result.receipt.number;
     }
+  }
+
+  quotaStatus(ticket, revision) {
+    if (!ticket || ticket.quota == null || revision == null) return null;
+    return {
+      used: this.register.countForRound(this.report.build, ticket.id, revision),
+      quota: ticket.quota
+    };
   }
 
   approvals() {

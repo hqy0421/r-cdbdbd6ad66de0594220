@@ -45,6 +45,7 @@ export const host = {
     },
     {
       id: "layout-review", label: "标题与排版确认", purpose: "制备标题并核对模板的固定宽度样例",
+      quota: 1,
       calls: [
         captionCall,
         call("measure-layout", "layout", "editor-layout", layout, { caption: "冬季目录", scale: 3 })

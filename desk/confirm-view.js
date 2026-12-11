@@ -53,7 +53,9 @@ function lastResult(result) {
   });
   if (result.status === "confirmed") {
     container.append(
-      message("已签发确认单 #" + result.receipt.number, "good"),
+      message(result.replay
+        ? "同一申请已持有确认单 #" + result.receipt.number + "，本次找回该编号"
+        : "已签发确认单 #" + result.receipt.number, "good"),
       button("查看确认凭据", "open-receipt", {
         id: "open-receipt", key: result.receipt.number
       })
@@ -68,6 +70,13 @@ function lastResult(result) {
   }
   if (result.calls.length) container.append(callsTable(result.calls));
   return container;
+}
+
+function quotaNote(model, ticket, plan) {
+  const status = model.quotaStatus(ticket, plan.revision);
+  if (!status) return null;
+  const left = status.quota - status.used;
+  return node("span", {}, "本轮额度 " + status.used + "/" + status.quota + (left > 0 ? "" : "（已用完）"));
 }
 
 export function confirmationView(model) {
@@ -89,7 +98,8 @@ export function confirmationView(model) {
     ),
     node("div", { id: "ticket-state", "data-ready": String(plan.ready), class: "ticket-state" },
       badge(plan.ready ? "预检通过" : "预检未通过", plan.ready ? "good" : "bad"),
-      node("span", {}, plan.revision ? "批准 #" + plan.revision : "无批准")
+      node("span", {}, plan.revision ? "批准 #" + plan.revision : "无批准"),
+      quotaNote(model, ticket, plan)
     )
   );
   if (plan.problems.length) section.append(bulletList(plan.problems));

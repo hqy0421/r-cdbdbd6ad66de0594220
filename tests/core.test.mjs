@@ -43,6 +43,17 @@ test("宿主拒收无效样本或空调用单，声明拒收未知字段", () =>
   assert.throws(() => readManifest({ schema: 1, topic: "测试" }), /未知字段/);
 });
 
+test("确认单模板可声明本轮确认额度，非法额度被拒收", () => {
+  const parsed = readHost(structuredClone(host));
+  assert.equal(parsed.tickets.find(ticket => ticket.id === "layout-review").quota, 1);
+  assert.equal(parsed.tickets.find(ticket => ticket.id === "title-review").quota, null);
+  const invalid = structuredClone(host);
+  invalid.tickets[1].quota = 0;
+  assert.throws(() => readHost(invalid), /额度/);
+  invalid.tickets[1].quota = 1.5;
+  assert.throws(() => readHost(invalid), /额度/);
+});
+
 test("来自另一构建的同名见证不能参与批准", () => {
   const manifest = { build: "winter", plugin: "editor" };
   const issues = alignBuild({ id: "winter" }, manifest, manifest, { ...manifest, build: "spring" });
