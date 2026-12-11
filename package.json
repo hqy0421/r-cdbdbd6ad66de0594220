@@ -1,0 +1,13 @@
+{
+  "name": "module-surface",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.12" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node serve/local.js",
+    "test": "node --test tests/core.test.mjs tests/workflow.test.mjs",
+    "test:browser": "node tests/browser.mjs"
+  }
+}
